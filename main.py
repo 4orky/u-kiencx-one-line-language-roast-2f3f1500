@@ -27,6 +27,12 @@
 # verb "start" is not spent twice and the punch — the off-by-one error
 # the roaster put there on purpose — stays the last thing read.
 # Revised score: clear 10, funny 8, fresh 8, true 10, tight 9 = 135.
+#
+# Post-build verification pass: pick() no longer asserts on a bad
+# candidate (one bad draft used to crash the whole entry); it skips
+# gate failures with a stderr note and fails loudly only when no
+# candidate survives. The winner is unchanged: every candidate passes
+# the gate, so the selection is identical, verified byte-for-byte.
 
 CANDIDATES = [
     # clear 10, funny 8, fresh 8, true 10, tight 8 = 134
@@ -96,17 +102,30 @@ BANNED_CLICHES = ("as an ai", "in conclusion", "undefined is not a function")
 
 
 def pick(candidates):
+    import sys
     best = None
     for text, score in candidates:
-        assert 1 <= len(text) <= 160, f"candidate over gate: {len(text)} chars"
-        assert text.strip(), "candidate is blank"
-        assert "\n" not in text, "candidate must be one line"
+        # A candidate that fails the gate is skipped, not fatal: one bad
+        # draft must not sink the whole entry. Only an empty shortlist
+        # fails loudly, at the guard below.
+        if not (1 <= len(text) <= 160):
+            print(f"skip: candidate over gate: {len(text)} chars",
+                  file=sys.stderr)
+            continue
+        if not text.strip() or "\n" in text:
+            print("skip: candidate is blank or not one line", file=sys.stderr)
+            continue
         lowered = text.lower()
-        assert not any(c in lowered for c in BANNED_CLICHES), \
-            f"candidate uses a worn line: {text!r}"
+        if any(c in lowered for c in BANNED_CLICHES):
+            print(f"skip: candidate uses a worn line: {text!r}",
+                  file=sys.stderr)
+            continue
         key = (score, -len(text))  # highest score, then shortest
         if best is None or key > best[0]:
             best = (key, text)
+    if best is None:
+        print("error: no candidate passes the gate", file=sys.stderr)
+        sys.exit(1)
     return best[1]
 
 
